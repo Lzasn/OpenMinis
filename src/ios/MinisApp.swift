@@ -1284,13 +1284,27 @@ enum WidgetSnapshotWriter {
     private struct Chat: Encodable {
         let id: String
         let title: String
+        let preview: String
         let updatedAt: Date
+        let folderId: String?
+        let icon: String?
+        let running: Bool
+        let unread: Bool
+        let reason: String?
+        let level: Int
         let pinned: Bool
     }
 
     private struct Payload: Encodable {
+        let v: Int
         let generatedAt: Date
-        let chats: [Chat]
+        let hideContent: Bool
+        let recent: [Chat]
+        let pinned: [Chat]
+        let unfinished: Int
+        let quotaOthers: [String]
+        let folders: [String]
+        let providers: [String]
     }
 
     static func write() async {
@@ -1298,25 +1312,36 @@ enum WidgetSnapshotWriter {
             forSecurityApplicationGroupIdentifier: SharedContainerStore.appGroupID
         ) else { return }
 
-        let chats = await ChatStore.shared
+        let recent = await ChatStore.shared
             .listSessions(limit: 20)
             .filter { !$0.isChild }
-            .sorted { lhs, rhs in
-                if (lhs.pinnedAt != nil) != (rhs.pinnedAt != nil) { return lhs.pinnedAt != nil }
-                return lhs.updatedAt > rhs.updatedAt
-            }
+            .sorted { $0.updatedAt > $1.updatedAt }
             .prefix(8)
             .map { session -> Chat in
-                let title = (session.title?.isEmpty == false) ? session.title! : "Untitled"
-                return Chat(id: session.id,
-                            title: title,
-                            updatedAt: session.updatedAt,
-                            pinned: session.pinnedAt != nil)
+                Chat(id: session.id,
+                     title: (session.title?.isEmpty == false) ? session.title! : "Untitled",
+                     preview: session.lastMessage ?? "",
+                     updatedAt: session.updatedAt,
+                     folderId: session.folderId,
+                     icon: nil,
+                     running: false,
+                     unread: false,
+                     reason: nil,
+                     level: 0,
+                     pinned: session.pinnedAt != nil)
             }
 
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        guard let data = try? encoder.encode(Payload(generatedAt: Date(), chats: Array(chats))) else { return }
+        let payload = Payload(v: 1,
+                              generatedAt: Date(),
+                              hideContent: false,
+                              recent: Array(recent),
+                              pinned: [],
+                              unfinished: 0,
+                              quotaOthers: [],
+                              folders: [],
+                              providers: [])
+
+        guard let data = try? JSONEncoder().encode(payload) else { return }
         try? data.write(to: container.appendingPathComponent(fileName), options: .atomic)
         WidgetCenter.shared.reloadAllTimelines()
     }

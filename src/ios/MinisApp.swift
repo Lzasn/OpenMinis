@@ -508,7 +508,7 @@ struct MinisApp: App {
     private func handleScenePhaseChange(_ phase: ScenePhase) {
         switch phase {
         case .active:
-            Task { @MainActor in WidgetSnapshotWriter.write() }
+            Task { await WidgetSnapshotWriter.write() }
             let remaining = UIApplication.shared.backgroundTimeRemaining
             if let entry = backgroundEntryDate {
                 let elapsed = Date().timeIntervalSince(entry)
@@ -1292,13 +1292,12 @@ enum WidgetSnapshotWriter {
         let chats: [Chat]
     }
 
-    @MainActor
-    static func write() {
+    static func write() async {
         guard let container = FileManager.default.containerURL(
             forSecurityApplicationGroupIdentifier: SharedContainerStore.appGroupID
         ) else { return }
 
-        let chats = ChatStore.shared
+        let chats = await ChatStore.shared
             .listSessions(limit: 20)
             .filter { !$0.isChild }
             .sorted { lhs, rhs in

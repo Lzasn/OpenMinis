@@ -1292,6 +1292,7 @@ enum WidgetSnapshotWriter {
         let chats: [Chat]
     }
 
+    @MainActor
     static func write() {
         guard let container = FileManager.default.containerURL(
             forSecurityApplicationGroupIdentifier: SharedContainerStore.appGroupID

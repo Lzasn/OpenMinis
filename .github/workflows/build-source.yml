@@ -62,6 +62,20 @@ jobs:
             MARKETING_VERSION=1.17 CURRENT_PROJECT_VERSION=15 \
             build
 
+      - name: Import the original Widget extension
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_BUNDLE_ID: ${{ vars.BASE_BUNDLE_ID }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/original
+          gh release download source --pattern "*.ipa" --dir work/original
+          unzip -q work/original/*.ipa "Payload/Minis.app/PlugIns/AgentWidgetExtension.appex/*" -d work/original
+          APP=build/Build/Products/Release-iphoneos/Minis.app
+          rm -rf "$APP/PlugIns/AgentWidgetExtension.appex"
+          cp -R work/original/Payload/Minis.app/PlugIns/AgentWidgetExtension.appex "$APP/PlugIns/"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier ${BASE_BUNDLE_ID}.AgentWidget" "$APP/PlugIns/AgentWidgetExtension.appex/Info.plist"
+
       - name: Build App Group fallback dylib
         env:
           APP_GROUP: ${{ vars.APP_GROUP }}

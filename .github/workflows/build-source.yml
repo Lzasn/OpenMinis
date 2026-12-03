@@ -1,0 +1,133 @@
+name: Build Minis from source
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Cache native dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            deps/lame-build
+            deps/frameworks
+            deps/libs
+            deps/include
+            deps/resources
+          key: minis-deps-${{ hashFiles('deps/*.sh') }}
+
+      - name: Install toolchain
+        run: |
+          set -euo pipefail
+          brew install ninja llvm libarchive pkg-config go
+          python3 -m pip install --user --break-system-packages meson
+          xcodebuild -downloadComponent MetalToolchain || true
+          cp src/ios/Configs/ProviderCustomization.xcconfig.example src/ios/Configs/ProviderCustomization.xcconfig
+
+      - name: Build native dependencies
+        run: |
+          set -euo pipefail
+          ./deps/build_lame.sh
+          ./deps/build_ffmpeg.sh
+          ./deps/build_ish.sh
+          ./deps/prepare_alpine_rootfs.sh
+          ./deps/build_rclone_ios.sh
+
+      - name: Build app
+        run: |
+          set -euo pipefail
+          xcodebuild -project src/ios/Minis.xcodeproj -scheme Minis \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            MARKETING_VERSION=1.17 CURRENT_PROJECT_VERSION=15 \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP=build/Build/Products/Release-iphoneos/Minis.app
+          test -d "$APP"
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out
+          zip -qry ../Minis-unsigned.ipa Payload
+
+      - name: Decode signing assets
+        env:
+          P12_BASE64: ${{ secrets.P12_BASE64 }}
+          PROFILE_BASE64: ${{ secrets.PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/secure
+          printf '%s' "$P12_BASE64" | base64 -D > work/secure/signing.p12
+          printf '%s' "$PROFILE_BASE64" | base64 -D > work/secure/profile.mobileprovision
+          chmod 600 work/secure/signing.p12 work/secure/profile.mobileprovision
+          security cms -D -i work/secure/profile.mobileprovision -o work/secure/profile.plist
+
+      - name: Build zsign
+        run: |
+          set -euo pipefail
+          brew install pkg-config openssl@3
+          export PKG_CONFIG_PATH="$(brew --prefix openssl@3)/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+          git clone --depth 1 https://github.com/zhlynn/zsign.git work/zsign-src
+          make -C work/zsign-src/build/macos clean
+          make -C work/zsign-src/build/macos
+          ZSIGN="$(find work/zsign-src -type f -name zsign -perm -111 -print -quit)"
+          test -n "$ZSIGN"
+          echo "ZSIGN=$ZSIGN" >> "$GITHUB_ENV"
+
+      - name: Sign IPA
+        env:
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+        run: |
+          set -euo pipefail
+          "$ZSIGN" -f \
+            -k work/secure/signing.p12 \
+            -p "$P12_PASSWORD" \
+            -m work/secure/profile.mobileprovision \
+            -o Minis-signed.ipa \
+            Minis-unsigned.ipa
+
+      - name: Verify signed package
+        run: |
+          set -euo pipefail
+          rm -rf verify
+          mkdir verify
+          unzip -q Minis-signed.ipa -d verify
+          APP=verify/Payload/Minis.app
+          test -f "$APP/Minis"
+          codesign -d --entitlements :- "$APP" > verify/entitlements.plist 2>/dev/null
+          grep -q "application-identifier" verify/entitlements.plist
+          grep -q "com.apple.security.application-groups" verify/entitlements.plist
+          for appex in "$APP"/PlugIns/*.appex; do
+            codesign -dv "$appex" 2>&1 | grep -q "Identifier="
+          done
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist"
+
+      - name: Upload signed IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Minis-1.17-15-source
+          path: Minis-signed.ipa
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Cleanup signing material
+        if: always()
+        run: rm -rf work/secure

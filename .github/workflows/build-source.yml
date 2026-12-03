@@ -56,6 +56,20 @@ jobs:
             MARKETING_VERSION=1.17 CURRENT_PROJECT_VERSION=15 \
             build
 
+      - name: Build App Group fallback dylib
+        env:
+          APP_GROUP: ${{ vars.APP_GROUP }}
+        run: |
+          set -euo pipefail
+          sed "s|group.CHANGE.ME|${APP_GROUP}|" Patches/MinisGroupFix2.m > MinisGroupFix2.configured.m
+          grep -q "${APP_GROUP}" MinisGroupFix2.configured.m
+          xcrun --sdk iphoneos clang \
+            -arch arm64 -dynamiclib -fobjc-arc \
+            -miphoneos-version-min=16.0 \
+            -framework Foundation -lobjc \
+            -o MinisGroupFix2.dylib \
+            MinisGroupFix2.configured.m
+
       - name: Package unsigned IPA
         run: |
           set -euo pipefail
@@ -99,6 +113,7 @@ jobs:
             -k work/secure/signing.p12 \
             -p "$P12_PASSWORD" \
             -m work/secure/profile.mobileprovision \
+            -P -l MinisGroupFix2.dylib \
             -o Minis-signed.ipa \
             Minis-unsigned.ipa
 
@@ -110,6 +125,7 @@ jobs:
           unzip -q Minis-signed.ipa -d verify
           APP=verify/Payload/Minis.app
           test -f "$APP/Minis"
+          find "$APP" -maxdepth 2 -name "MinisGroupFix2.dylib" -print -quit | grep -q .
           codesign -d --entitlements :- "$APP" > verify/entitlements.plist 2>/dev/null
           grep -q "application-identifier" verify/entitlements.plist
           grep -q "com.apple.security.application-groups" verify/entitlements.plist

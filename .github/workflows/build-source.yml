@@ -76,16 +76,6 @@ jobs:
             -o MinisGroupFix2.dylib \
             MinisGroupFix2.configured.m
 
-      - name: Package unsigned IPA
-        run: |
-          set -euo pipefail
-          APP=build/Build/Products/Release-iphoneos/Minis.app
-          test -d "$APP"
-          mkdir -p out/Payload
-          cp -R "$APP" out/Payload/
-          cd out
-          zip -qry ../Minis-unsigned.ipa Payload
-
       - name: Decode signing assets
         env:
           P12_BASE64: ${{ secrets.P12_BASE64 }}
@@ -97,6 +87,19 @@ jobs:
           printf '%s' "$PROFILE_BASE64" | base64 -D > work/secure/profile.mobileprovision
           chmod 600 work/secure/signing.p12 work/secure/profile.mobileprovision
           security cms -D -i work/secure/profile.mobileprovision -o work/secure/profile.plist
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP=build/Build/Products/Release-iphoneos/Minis.app
+          test -d "$APP"
+          for appex in "$APP"/PlugIns/*.appex; do
+            cp work/secure/profile.mobileprovision "$appex/embedded.mobileprovision"
+          done
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out
+          zip -qry ../Minis-unsigned.ipa Payload
 
       - name: Build zsign
         run: |
@@ -137,6 +140,7 @@ jobs:
           grep -q "com.apple.security.application-groups" verify/entitlements.plist
           for appex in "$APP"/PlugIns/*.appex; do
             codesign -dv "$appex" 2>&1 | grep -q "Identifier="
+            test -f "$appex/embedded.mobileprovision"
           done
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist"

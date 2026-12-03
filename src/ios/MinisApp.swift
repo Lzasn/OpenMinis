@@ -365,7 +365,10 @@ struct MinisApp: App {
                     }
                 }
                 .onAppear {
-                    Task { await WidgetSnapshotWriter.write() }
+                    Task {
+                        try? await Task.sleep(nanoseconds: 1_500_000_000)
+                        await WidgetSnapshotWriter.write()
+                    }
                     // Populate ConfigRegistry once. Idempotent — every
                     // appearance after the first is a no-op.
                     ConfigRegistry.shared.registerBuiltinsIfNeeded()
@@ -1345,7 +1348,17 @@ enum WidgetSnapshotWriter {
                               providers: [])
 
         guard let data = try? JSONEncoder().encode(payload) else { return }
-        try? data.write(to: container.appendingPathComponent(fileName), options: .atomic)
+
+        let targets = [
+            container.appendingPathComponent(fileName),
+            container.appendingPathComponent("Library").appendingPathComponent(fileName),
+            container.appendingPathComponent("Library/Caches").appendingPathComponent(fileName)
+        ]
+        for url in targets {
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                     withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+        }
         WidgetCenter.shared.reloadAllTimelines()
     }
 }

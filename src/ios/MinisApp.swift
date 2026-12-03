@@ -1359,6 +1359,7 @@ enum WidgetSnapshotWriter {
                                                      withIntermediateDirectories: true)
             try? data.write(to: url, options: .atomic)
         }
+        UserDefaults(suiteName: SharedContainerStore.appGroupID)?.set(data, forKey: fileName)
         WidgetCenter.shared.reloadAllTimelines()
     }
 }

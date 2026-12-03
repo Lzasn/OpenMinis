@@ -1300,6 +1300,7 @@ enum WidgetSnapshotWriter {
         let generatedAt: Date
         let hideContent: Bool
         let recent: [Chat]
+        let chats: [Chat]
         let pinned: [Chat]
         let unfinished: Int
         let quotaOthers: [String]
@@ -1312,30 +1313,32 @@ enum WidgetSnapshotWriter {
             forSecurityApplicationGroupIdentifier: SharedContainerStore.appGroupID
         ) else { return }
 
-        let recent = await ChatStore.shared
+        let sessions = await ChatStore.shared
             .listSessions(limit: 20)
             .filter { !$0.isChild }
             .sorted { $0.updatedAt > $1.updatedAt }
-            .prefix(8)
-            .map { session -> Chat in
-                Chat(id: session.id,
-                     title: (session.title?.isEmpty == false) ? session.title! : "Untitled",
-                     preview: session.lastMessage ?? "",
-                     updatedAt: session.updatedAt,
-                     folderId: session.folderId,
-                     icon: nil,
-                     running: false,
-                     unread: false,
-                     reason: nil,
-                     level: 0,
-                     pinned: session.pinnedAt != nil)
-            }
+
+        let recent: [Chat] = sessions.prefix(8).map { session in
+            Chat(id: session.id,
+                 title: (session.title?.isEmpty == false) ? session.title! : "Untitled",
+                 preview: session.lastMessage ?? "",
+                 updatedAt: session.updatedAt,
+                 folderId: session.folderId,
+                 icon: nil,
+                 running: false,
+                 unread: false,
+                 reason: nil,
+                 level: 0,
+                 pinned: session.pinnedAt != nil)
+        }
+        let pinned = recent.filter { $0.pinned }
 
         let payload = Payload(v: 1,
                               generatedAt: Date(),
                               hideContent: false,
                               recent: Array(recent),
-                              pinned: [],
+                              chats: Array(recent),
+                              pinned: pinned,
                               unfinished: 0,
                               quotaOthers: [],
                               folders: [],

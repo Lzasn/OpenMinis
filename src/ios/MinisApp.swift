@@ -365,6 +365,7 @@ struct MinisApp: App {
                     }
                 }
                 .onAppear {
+                    Task { await WidgetSnapshotWriter.write() }
                     // Populate ConfigRegistry once. Idempotent — every
                     // appearance after the first is a no-op.
                     ConfigRegistry.shared.registerBuiltinsIfNeeded()
@@ -500,9 +501,6 @@ struct MinisApp: App {
         }
         .onChange(of: scenePhase) { newPhase in
             handleScenePhaseChange(newPhase)
-        }
-        .task {
-            await WidgetSnapshotWriter.write()
         }
     }
 

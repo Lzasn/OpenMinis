@@ -32,8 +32,7 @@ jobs:
       - name: Install toolchain
         run: |
           set -euo pipefail
-          brew install ninja llvm libarchive pkg-config go
-          python3 -m pip install --user --break-system-packages meson
+          brew install ninja llvm libarchive pkg-config go meson
           xcodebuild -downloadComponent MetalToolchain || true
           cp src/ios/Configs/ProviderCustomization.xcconfig.example src/ios/Configs/ProviderCustomization.xcconfig
 

@@ -501,6 +501,9 @@ struct MinisApp: App {
         .onChange(of: scenePhase) { newPhase in
             handleScenePhaseChange(newPhase)
         }
+        .task {
+            await WidgetSnapshotWriter.write()
+        }
     }
 
     // MARK: - Lifecycle Logging

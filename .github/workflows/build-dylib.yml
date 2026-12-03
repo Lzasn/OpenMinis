@@ -1,0 +1,44 @@
+name: Build MinisGroupFix2 dylib
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build dylib
+        env:
+          APP_GROUP: ${{ vars.APP_GROUP }}
+        run: |
+          set -euo pipefail
+          test -n "$APP_GROUP"
+          sed "s|group.CHANGE.ME|${APP_GROUP}|" .patch-kit/MinisGroupFix2.m > MinisGroupFix2.configured.m
+          grep -q "$APP_GROUP" MinisGroupFix2.configured.m
+          xcrun --sdk iphoneos clang \
+            -arch arm64 \
+            -dynamiclib \
+            -fobjc-arc \
+            -miphoneos-version-min=16.0 \
+            -framework Foundation \
+            -lobjc \
+            -o MinisGroupFix2.dylib \
+            MinisGroupFix2.configured.m
+          file MinisGroupFix2.dylib
+          otool -L MinisGroupFix2.dylib
+
+      - name: Upload dylib
+        uses: actions/upload-artifact@v4
+        with:
+          name: MinisGroupFix2-dylib
+          path: MinisGroupFix2.dylib
+          if-no-files-found: error
+          retention-days: 7

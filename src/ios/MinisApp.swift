@@ -2,7 +2,6 @@ import SwiftUI
 import ObjectiveC
 import FileProvider
 import UserNotifications
-import WidgetKit
 
 private let shareLog = AppLogger(category: "Share")
 private let lifecycleLog = AppLogger(category: "Lifecycle")
@@ -365,10 +364,6 @@ struct MinisApp: App {
                     }
                 }
                 .onAppear {
-                    Task {
-                        try? await Task.sleep(nanoseconds: 1_500_000_000)
-                        await WidgetSnapshotWriter.write()
-                    }
                     // Populate ConfigRegistry once. Idempotent — every
                     // appearance after the first is a no-op.
                     ConfigRegistry.shared.registerBuiltinsIfNeeded()
@@ -512,7 +507,6 @@ struct MinisApp: App {
     private func handleScenePhaseChange(_ phase: ScenePhase) {
         switch phase {
         case .active:
-            Task { await WidgetSnapshotWriter.write() }
             let remaining = UIApplication.shared.backgroundTimeRemaining
             if let entry = backgroundEntryDate {
                 let elapsed = Date().timeIntervalSince(entry)
@@ -1276,90 +1270,5 @@ struct MinisApp: App {
         } catch {
             lifecycleLog.error("[WebApp] deeplink resolve failed scope=\(shortcut.pathScope.rawValue) htmlPath=\(shortcut.htmlPath) error=\(error)")
         }
-    }
-}
-
-// MARK: - Widget Snapshot
-
-enum WidgetSnapshotWriter {
-    static let fileName = "widget-snapshot.json"
-
-    private struct Chat: Encodable {
-        let id: String
-        let title: String
-        let preview: String
-        let updatedAt: Date
-        let folderId: String?
-        let icon: String?
-        let running: Bool
-        let unread: Bool
-        let reason: String?
-        let level: Int
-        let pinned: Bool
-    }
-
-    private struct Payload: Encodable {
-        let v: Int
-        let generatedAt: Date
-        let hideContent: Bool
-        let recent: [Chat]
-        let chats: [Chat]
-        let pinned: [Chat]
-        let unfinished: Int
-        let quotaOthers: [String]
-        let folders: [String]
-        let providers: [String]
-    }
-
-    static func write() async {
-        guard let container = FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: SharedContainerStore.appGroupID
-        ) else { return }
-
-        let sessions = await ChatStore.shared
-            .listSessions(limit: 20)
-            .filter { !$0.isChild }
-            .sorted { $0.updatedAt > $1.updatedAt }
-
-        let recent: [Chat] = sessions.prefix(8).map { session in
-            Chat(id: session.id,
-                 title: (session.title?.isEmpty == false) ? session.title! : "Untitled",
-                 preview: session.lastMessage ?? "",
-                 updatedAt: session.updatedAt,
-                 folderId: session.folderId,
-                 icon: nil,
-                 running: false,
-                 unread: false,
-                 reason: nil,
-                 level: 0,
-                 pinned: session.pinnedAt != nil)
-        }
-        let pinned = recent.filter { $0.pinned }
-
-        let payload = Payload(v: 1,
-                              generatedAt: Date(),
-                              hideContent: false,
-                              recent: Array(recent),
-                              chats: Array(recent),
-                              pinned: pinned,
-                              unfinished: 0,
-                              quotaOthers: [],
-                              folders: [],
-                              providers: [])
-
-        guard let data = try? JSONEncoder().encode(payload) else { return }
-
-        let targets = [
-            container.appendingPathComponent(fileName),
-            container.appendingPathComponent("Library").appendingPathComponent(fileName),
-            container.appendingPathComponent("Library/Caches").appendingPathComponent(fileName)
-        ]
-        for url in targets {
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
-                                                     withIntermediateDirectories: true)
-            try? data.write(to: url, options: .atomic)
-        }
-        UserDefaults(suiteName: SharedContainerStore.appGroupID)?.set(data, forKey: fileName)
-        WidgetCenter.shared.reloadAllTimelines()
     }
 }

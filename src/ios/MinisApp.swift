@@ -2,6 +2,7 @@ import SwiftUI
 import ObjectiveC
 import FileProvider
 import UserNotifications
+import WidgetKit
 
 private let shareLog = AppLogger(category: "Share")
 private let lifecycleLog = AppLogger(category: "Lifecycle")
@@ -507,6 +508,7 @@ struct MinisApp: App {
     private func handleScenePhaseChange(_ phase: ScenePhase) {
         switch phase {
         case .active:
+            WidgetSnapshotWriter.write()
             let remaining = UIApplication.shared.backgroundTimeRemaining
             if let entry = backgroundEntryDate {
                 let elapsed = Date().timeIntervalSince(entry)
@@ -1270,5 +1272,51 @@ struct MinisApp: App {
         } catch {
             lifecycleLog.error("[WebApp] deeplink resolve failed scope=\(shortcut.pathScope.rawValue) htmlPath=\(shortcut.htmlPath) error=\(error)")
         }
+    }
+}
+
+// MARK: - Widget Snapshot
+
+enum WidgetSnapshotWriter {
+    static let fileName = "widget-snapshot.json"
+
+    private struct Chat: Encodable {
+        let id: String
+        let title: String
+        let updatedAt: Date
+        let pinned: Bool
+    }
+
+    private struct Payload: Encodable {
+        let generatedAt: Date
+        let chats: [Chat]
+    }
+
+    static func write() {
+        guard let container = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: SharedContainerStore.appGroupID
+        ) else { return }
+
+        let chats = ChatStore.shared
+            .listSessions(limit: 20)
+            .filter { !$0.isChild }
+            .sorted { lhs, rhs in
+                if (lhs.pinnedAt != nil) != (rhs.pinnedAt != nil) { return lhs.pinnedAt != nil }
+                return lhs.updatedAt > rhs.updatedAt
+            }
+            .prefix(8)
+            .map { session -> Chat in
+                let title = (session.title?.isEmpty == false) ? session.title! : "Untitled"
+                return Chat(id: session.id,
+                            title: title,
+                            updatedAt: session.updatedAt,
+                            pinned: session.pinnedAt != nil)
+            }
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(Payload(generatedAt: Date(), chats: Array(chats))) else { return }
+        try? data.write(to: container.appendingPathComponent(fileName), options: .atomic)
+        WidgetCenter.shared.reloadAllTimelines()
     }
 }
